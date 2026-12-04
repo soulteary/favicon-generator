@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
 
 func TestRedisArtifactRecoveryStartsOfflineThenRecovers(t *testing.T) {
@@ -129,5 +131,45 @@ func TestRedisArtifactRecoveryCancellationAndConcurrentClose(t *testing.T) {
 	}
 	if err := <-closeDone; err != nil || fake.closes.Load() != 1 {
 		t.Fatalf("Close did not join starting client: %v, %d", err, fake.closes.Load())
+	}
+}
+
+func TestRedisArtifactRecoveryDeleteValidatesAndUsesNamespace(t *testing.T) {
+	store, err := newRecoveringRedisArtifactStore(defaultRedisArtifactConfig(), 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	key := redisArtifactTestEntry().Key
+	var deleted []string
+	fake := &artifactRedisFake{del: func(_ context.Context, keys ...string) *redis.IntCmd {
+		deleted = append(deleted, keys...)
+		return redis.NewIntResult(1, nil)
+	}}
+	store.dial = func(context.Context, redisArtifactConfig, int64) (artifactStore, error) {
+		return redisArtifactTestStore(fake), nil
+	}
+	if err := store.Delete(t.Context(), "bad key"); !errors.Is(err, errInvalidArtifact) {
+		t.Fatalf("invalid key deletion: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := store.Delete(ctx, key); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled deletion: %v", err)
+	}
+	if len(deleted) != 0 {
+		t.Fatalf("invalid deletion reached Redis: %v", deleted)
+	}
+	if err := store.Delete(t.Context(), key); err != nil {
+		t.Fatal(err)
+	}
+	if len(deleted) != 1 || deleted[0] != "test:artifact:"+key {
+		t.Fatalf("deleted keys = %v", deleted)
+	}
+	fake.del = func(context.Context, ...string) *redis.IntCmd {
+		return redis.NewIntResult(0, errors.New("connection closed"))
+	}
+	if err := store.Delete(t.Context(), key); !errors.Is(err, errRedisArtifactUnavailable) {
+		t.Fatalf("backend failure deletion: %v", err)
 	}
 }
