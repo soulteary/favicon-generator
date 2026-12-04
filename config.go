@@ -179,6 +179,10 @@ func validateConfig(c *Config, raw *configStrings) error {
 	if err := validateArtifactConfig(c); err != nil {
 		return err
 	}
+	return validateSourceConfig(c, raw)
+}
+
+func validateSourceConfig(c *Config, raw *configStrings) error {
 	c.BaseURL = nil
 	if raw.baseURL != "" {
 		u, err := url.Parse(raw.baseURL)
@@ -188,9 +192,25 @@ func validateConfig(c *Config, raw *configStrings) error {
 		}
 		c.BaseURL = u
 	}
+	if err := validateConfigAllowHosts(c, raw.allowHosts); err != nil {
+		return err
+	}
+	c.ContentTypes = splitConfigList(raw.contentTypes)
+	if raw.contentTypes != "" && len(c.ContentTypes) == 0 {
+		return invalidConfig("contentTypes", "must contain at least one content type pattern")
+	}
+	for _, pattern := range c.ContentTypes {
+		if _, err := path.Match(pattern, "image/png"); err != nil {
+			return invalidConfig("contentTypes", "invalid content type pattern")
+		}
+	}
+	return nil
+}
+
+func validateConfigAllowHosts(c *Config, value string) error {
 	c.AllowHosts = nil
-	allowHosts := splitConfigList(raw.allowHosts)
-	if raw.allowHosts != "" && len(allowHosts) == 0 {
+	allowHosts := splitConfigList(value)
+	if value != "" && len(allowHosts) == 0 {
 		return invalidConfig("allowHosts", "must contain at least one hostname, wildcard or CIDR")
 	}
 	for _, host := range allowHosts {
@@ -206,15 +226,6 @@ func validateConfig(c *Config, raw *configStrings) error {
 			}
 		}
 		c.AllowHosts = append(c.AllowHosts, host)
-	}
-	c.ContentTypes = splitConfigList(raw.contentTypes)
-	if raw.contentTypes != "" && len(c.ContentTypes) == 0 {
-		return invalidConfig("contentTypes", "must contain at least one content type pattern")
-	}
-	for _, pattern := range c.ContentTypes {
-		if _, err := path.Match(pattern, "image/png"); err != nil {
-			return invalidConfig("contentTypes", "invalid content type pattern")
-		}
 	}
 	return nil
 }
@@ -266,13 +277,20 @@ func validConfigHost(value string) bool {
 		return false
 	}
 	for _, label := range strings.Split(value, ".") {
-		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+		if !validConfigHostLabel(label) {
 			return false
 		}
-		for _, char := range label {
-			if char != '-' && (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') {
-				return false
-			}
+	}
+	return true
+}
+
+func validConfigHostLabel(label string) bool {
+	if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+		return false
+	}
+	for _, char := range label {
+		if char != '-' && (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') && (char < '0' || char > '9') {
+			return false
 		}
 	}
 	return true
