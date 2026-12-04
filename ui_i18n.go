@@ -44,21 +44,9 @@ func newUITranslations(files fs.FS) (*uiTranslations, error) {
 	result := &uiTranslations{bundle: i18n.NewBundle(i18n.LangZH), pages: make(map[string]string), json: make(map[string]string)}
 	var first map[string]string
 	for _, locale := range uiLocaleNames {
-		data, err := fs.ReadFile(files, "web/locales/"+locale+".json")
-		if err != nil || !utf8.Valid(data) {
-			return nil, errors.New("invalid embedded UI translations")
-		}
-		messages, err := i18n.DecodeJSON(data)
-		if err != nil || len(messages) == 0 || first != nil && len(first) != len(messages) {
-			return nil, errors.New("invalid embedded UI translations")
-		}
-		for key, value := range messages {
-			if strings.TrimSpace(value) == "" || first != nil && first[key] == "" {
-				return nil, errors.New("invalid embedded UI translations")
-			}
-			if first != nil && !sameUIParams(first[key], value) {
-				return nil, errors.New("invalid embedded UI translation parameters")
-			}
+		data, messages, err := readUILocale(files, locale, first)
+		if err != nil {
+			return nil, err
 		}
 		if first == nil {
 			first = messages
@@ -69,24 +57,52 @@ func newUITranslations(files fs.FS) (*uiTranslations, error) {
 		result.json[locale] = string(data)
 	}
 	for _, locale := range uiLocaleNames {
-		lang := uiKitLanguage(locale)
-		page, err := template.New("index").Funcs(template.FuncMap{"t": func(key string) (string, error) {
-			if !result.bundle.HasTranslation(lang, key) {
-				return "", errors.New("missing embedded UI translation")
-			}
-			text, _ := result.bundle.LookupTranslation(lang, key)
-			return text, nil
-		}}).Parse(uiHTML)
+		page, err := renderUILocale(result.bundle, locale)
 		if err != nil {
-			return nil, errors.New("invalid embedded UI template")
+			return nil, err
 		}
-		var rendered bytes.Buffer
-		if err := page.Execute(&rendered, struct{ Locale string }{locale}); err != nil {
-			return nil, errors.New("invalid embedded UI template")
-		}
-		result.pages[locale] = rendered.String()
+		result.pages[locale] = page
 	}
 	return result, nil
+}
+
+func readUILocale(files fs.FS, locale string, first map[string]string) ([]byte, map[string]string, error) {
+	data, err := fs.ReadFile(files, "web/locales/"+locale+".json")
+	if err != nil || !utf8.Valid(data) {
+		return nil, nil, errors.New("invalid embedded UI translations")
+	}
+	messages, err := i18n.DecodeJSON(data)
+	if err != nil || len(messages) == 0 || first != nil && len(first) != len(messages) {
+		return nil, nil, errors.New("invalid embedded UI translations")
+	}
+	for key, value := range messages {
+		if strings.TrimSpace(value) == "" || first != nil && first[key] == "" {
+			return nil, nil, errors.New("invalid embedded UI translations")
+		}
+		if first != nil && !sameUIParams(first[key], value) {
+			return nil, nil, errors.New("invalid embedded UI translation parameters")
+		}
+	}
+	return data, messages, nil
+}
+
+func renderUILocale(bundle *i18n.Bundle, locale string) (string, error) {
+	lang := uiKitLanguage(locale)
+	page, err := template.New("index").Funcs(template.FuncMap{"t": func(key string) (string, error) {
+		if !bundle.HasTranslation(lang, key) {
+			return "", errors.New("missing embedded UI translation")
+		}
+		text, _ := bundle.LookupTranslation(lang, key)
+		return text, nil
+	}}).Parse(uiHTML)
+	if err != nil {
+		return "", errors.New("invalid embedded UI template")
+	}
+	var rendered bytes.Buffer
+	if err := page.Execute(&rendered, struct{ Locale string }{locale}); err != nil {
+		return "", errors.New("invalid embedded UI template")
+	}
+	return rendered.String(), nil
 }
 
 func sameUIParams(a, b string) bool {
@@ -162,28 +178,32 @@ func uiRequestLocale(r *http.Request) (string, error) {
 		if i >= 32 {
 			break
 		}
-		parts := strings.Split(strings.TrimSpace(item), ";")
-		locale := normalizeUILocale(strings.TrimSpace(parts[0]))
-		if locale == "" || len(parts) > 2 {
-			continue
-		}
-		quality := 1000
-		if len(parts) == 2 {
-			q := strings.TrimSpace(parts[1])
-			if !strings.HasPrefix(q, "q=") {
-				continue
-			}
-			var ok bool
-			quality, ok = uiLanguageQuality(q[2:])
-			if !ok {
-				continue
-			}
-		}
+		locale, quality := uiLanguagePreference(item)
 		if quality > 0 && quality > bestQuality {
 			best, bestQuality = locale, quality
 		}
 	}
 	return best, nil
+}
+
+func uiLanguagePreference(item string) (string, int) {
+	parts := strings.Split(strings.TrimSpace(item), ";")
+	locale := normalizeUILocale(strings.TrimSpace(parts[0]))
+	if locale == "" || len(parts) > 2 {
+		return "", 0
+	}
+	if len(parts) == 1 {
+		return locale, 1000
+	}
+	q, ok := strings.CutPrefix(strings.TrimSpace(parts[1]), "q=")
+	if !ok {
+		return "", 0
+	}
+	quality, ok := uiLanguageQuality(q)
+	if !ok {
+		return "", 0
+	}
+	return locale, quality
 }
 
 func uiLanguageQuality(value string) (int, bool) {
