@@ -148,3 +148,21 @@ func TestConfigShortcutsRemainIndependentOfValidatorEnvironment(t *testing.T) {
 		t.Fatal("version bypassed an explicitly invalid CLI resource limit")
 	}
 }
+
+func TestConfigValidatorBaseURLHostAndPort(t *testing.T) {
+	for _, host := range []string{"[127.0.0.1]", "localhost:", "localhost:65536"} {
+		t.Run(host, func(t *testing.T) {
+			if _, err := parseConfig([]string{"-baseURL=https://" + host}, configEnv(nil)); err == nil {
+				t.Fatalf("accepted invalid base URL authority %q", host)
+			}
+		})
+	}
+	const base = "https://[::1]:8443/icons/"
+	cfg, err := parseConfig([]string{"-baseURL=" + base}, configEnv(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BaseURL == nil || cfg.BaseURL.String() != base {
+		t.Fatalf("base URL = %v, want %s", cfg.BaseURL, base)
+	}
+}

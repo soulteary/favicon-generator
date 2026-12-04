@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRunVersionDoesNotReadServerEnvironment(t *testing.T) {
@@ -48,5 +50,25 @@ func TestRunCanceledBeforeStartup(t *testing.T) {
 	err := run(ctx, nil, func(string) (string, bool) { return "", false }, &stdout, &stderr)
 	if !errors.Is(err, context.Canceled) || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Fatalf("canceled startup: err=%v stdout=%q stderr=%q", err, stdout.String(), stderr.String())
+	}
+}
+
+func TestRunReportsServerBindFailure(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	var stdout, stderr bytes.Buffer
+	err = run(ctx, []string{"-addr=" + listener.Addr().String(), "-adminAddr=", "-verbose",
+		"-signatureKey=local-test-signature"}, func(string) (string, bool) { return "", false }, &stdout, &stderr)
+	if err == nil || !strings.Contains(err.Error(), "listen on public address") {
+		t.Fatalf("run error = %v, want reported public bind error", err)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("failed startup wrote unexpected stdout: %q", stdout.String())
 	}
 }

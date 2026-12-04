@@ -93,3 +93,65 @@ func TestArtifactTieredCancelledDoesNotReachEitherBackend(t *testing.T) {
 		t.Fatalf("canceled tiered lookup: %v", err)
 	}
 }
+
+type deleteFailureStore struct {
+	artifactStore
+	err error
+}
+
+func (s deleteFailureStore) Delete(context.Context, string) error {
+	return s.err
+}
+
+func TestArtifactTieredDeletesBothCopies(t *testing.T) {
+	entry := redisArtifactTestEntry()
+	local := &artifactTestStore{entries: map[string]artifactEntry{entry.Key: entry}}
+	remote := &artifactTestStore{entries: map[string]artifactEntry{entry.Key: entry}}
+	store := &tieredArtifactStore{local: local, remote: remote}
+	if err := store.Delete(t.Context(), entry.Key); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Get(t.Context(), entry.Key); !errors.Is(err, errArtifactMiss) {
+		t.Fatalf("deleted artifact was still readable: %v", err)
+	}
+	if local.deletes != 1 || remote.deletes != 1 {
+		t.Fatalf("delete counts = %d and %d", local.deletes, remote.deletes)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := store.Delete(ctx, entry.Key); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled deletion error = %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Delete(t.Context(), entry.Key); !errors.Is(err, errArtifactStoreClosed) {
+		t.Fatalf("closed store deletion error = %v", err)
+	}
+	if local.deletes != 1 || remote.deletes != 1 {
+		t.Fatal("canceled or closed delete reached a backend")
+	}
+}
+
+func TestArtifactTieredDeleteReturnsRemoteErrorAfterLocalRemoval(t *testing.T) {
+	entry := redisArtifactTestEntry()
+	local := &artifactTestStore{entries: map[string]artifactEntry{entry.Key: entry}}
+	remoteErr := errors.New("remote delete failed")
+	remote := deleteFailureStore{artifactStore: &artifactTestStore{}, err: remoteErr}
+	var observations int
+	store := &tieredArtifactStore{
+		local: local, remote: remote,
+		observe: func(backend, result string) {
+			if backend == "redis" && result == "error" {
+				observations++
+			}
+		},
+	}
+	if err := store.Delete(t.Context(), entry.Key); !errors.Is(err, remoteErr) {
+		t.Fatalf("delete error = %v", err)
+	}
+	if _, err := local.Get(t.Context(), entry.Key); !errors.Is(err, errArtifactMiss) || observations != 1 {
+		t.Fatalf("local delete error = %v, remote error observations = %d", err, observations)
+	}
+}
