@@ -351,7 +351,7 @@ transport.
 ./scripts/test.sh
 ```
 
-The script checks the installed Go toolchain and rejects versions below 1.27.4.
+The script checks the installed Go toolchain and rejects versions below 1.27.5.
 Automatic toolchain downloads and switching are disabled for these checks.
 It runs race-enabled tests, static checks and builds for all three modules:
 the root module, `pkg/willnorris/imageproxy` and `pkg/willnorris/gifresize`.
