@@ -17,8 +17,8 @@ jobs:
     timeout-minutes: 10
     services:
       redis:
-        # Official Redis 8.4.7 multi-platform OCI index, verified 2026-10-25.
-        image: docker.io/library/redis@sha256:6a12a187547eb2eac4da4528f9d9787d69f3848e513480baedfd75e3b2ac393e
+        # Official Redis 8.12.2 multi-platform OCI index, verified 2026-12-30.
+        image: docker.io/library/redis@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
         ports:
           - '127.0.0.1:6379:6379'
         options: >-

@@ -333,7 +333,7 @@ before growing its buffers. A lowered limit can therefore allow an individual
 PNG while rejecting a complete ICO or ZIP. Each in-memory package is isolated
 to its request and contains only the eight fixed filenames.
 
-Image decoding uses `golang.org/x/image` v0.47.0, which includes fixes for known
+Image decoding uses `golang.org/x/image` v0.49.0, which includes fixes for known
 TIFF metadata, tile and decompression allocation issues and excessive VP8L
 Huffman table allocation. Pixel limits alone do not protect against allocations
 inside an older decoder. WebP inputs also undergo strict RIFF and frame-header

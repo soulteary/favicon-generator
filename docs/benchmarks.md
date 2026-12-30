@@ -8,7 +8,7 @@ samples and the artifact-mode medians.
 [Kit integration validation](kit-integration.md) describes the security, lifecycle
 and real-Redis checks behind these comparisons.
 
-Run the benchmarks with an installed Go 1.27.3 or later toolchain. Download the
+Run the benchmarks with an installed Go 1.27.5 or later toolchain. Download the
 root module's dependencies once in a network-enabled environment, then run
 offline:
 

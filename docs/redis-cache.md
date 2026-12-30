@@ -95,10 +95,10 @@ is not a quota for one key prefix. Do not expose Redis to untrusted clients.
 ## Integration tests
 
 The dedicated Redis CI job requires a real service, pinned to the official
-Redis 8.4.7 multi-platform index:
+Redis 8.12.2 multi-platform index:
 
 ```
-docker.io/library/redis@sha256:6a12a187547eb2eac4da4528f9d9787d69f3848e513480baedfd75e3b2ac393e
+docker.io/library/redis@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
 ```
 
 Against a disposable local instance, run:
